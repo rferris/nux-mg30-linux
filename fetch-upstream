@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Fetch the standalone HTTPS links in LINKS.md beside this script.
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+
+tmp=
+trap 'if [[ -n $tmp ]]; then rm -f -- "$tmp"; fi' EXIT
+while read -r url || [[ -n $url ]]; do
+    url=${url%$'\r'}
+    [[ $url == https://* ]] || continue
+    path=${url%%[?#]*}
+    file=${path##*/}
+    [[ $file =~ ^[[:alnum:]_][[:alnum:]_.-]*$ ]] || {
+        echo "Invalid download filename: $url" >&2
+        exit 1
+    }
+    if [[ -s $file ]]; then
+        echo "Already present: $file"
+        continue
+    fi
+    echo "Fetching $file"
+    tmp=$(mktemp .fetch-upstream.XXXXXXXX)
+    curl --proto '=https' --fail --location --retry 3 --silent --show-error \
+        --output "$tmp" "$url"
+    [[ -s $tmp ]] || { echo "Empty download: $url" >&2; exit 1; }
+    if [[ $file == *.zip ]]; then
+        unzip -tqq "$tmp"
+    fi
+    mv -T -- "$tmp" "$file"
+    tmp=
+done < LINKS.md

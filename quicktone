@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$(realpath "$0")")"
+dir="$PWD/.quicktone"
+zip=NUX_QuickTone_V2.6.7.16_Windows.zip
+mkdir -p "$dir"
+if [[ ! -s "$dir/QuickTone.exe" || "$zip" -nt "$dir/QuickTone.exe" ]]; then
+    unzip -p "$zip" QuickTone.exe > "$dir/QuickTone.exe.tmp"
+    mv "$dir/QuickTone.exe.tmp" "$dir/QuickTone.exe"
+fi
+export WINEPREFIX="$dir/prefix"
+export WINEDLLOVERRIDES="mscoree,mshtml="
+# Prefer the kernel sequencer when available.
+if [[ -e /proc/asound/MG30/midi0 ]] && ! grep -q '"NUX MG-30"' /proc/asound/seq/clients; then
+    if [[ ! -x "$dir/bridge" || quicktone-bridge.c -nt "$dir/bridge" ]]; then
+        cc -Wall -O2 quicktone-bridge.c -lasound -o "$dir/bridge"
+    fi
+    "$dir/bridge" &
+    bridge_pid=$!
+    trap 'kill "$bridge_pid" 2>/dev/null || true' EXIT
+    for i in {1..50}; do
+        grep -q '"NUX MG-30"' /proc/asound/seq/clients && break
+        sleep 0.05
+    done
+    grep -q '"NUX MG-30"' /proc/asound/seq/clients || exit 1
+fi
+cd "$dir"
+wine QuickTone.exe
